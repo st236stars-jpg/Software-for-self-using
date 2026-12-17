@@ -1,4 +1,4 @@
-name: Windows installer (MVP)
+name: Windows installer (MVP preview)
 
 on:
   push:
@@ -21,23 +21,25 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Reassemble and extract source archive
+      - name: Reassemble and extract the application source
         shell: pwsh
         run: |
           $parts = @(
-            ".\source-archive-v3\part-1.b64",
-            ".\source-archive-v3\part-2.b64"
+            ".\source-archive-v4\part-1.b64",
+            ".\source-archive-v4\part-2.b64",
+            ".\source-archive-v4\part-3.b64",
+            ".\source-archive-v4\part-4.b64"
           )
           foreach ($part in $parts) {
-            if (-not (Test-Path $part)) { throw "Missing source archive chunk: $part" }
+            if (-not (Test-Path $part)) { throw "Missing source archive part: $part" }
           }
-          $base64 = (($parts | ForEach-Object { (Get-Content $_ -Raw).Trim() }) -join "")
+          $base64 = ($parts | ForEach-Object { (Get-Content $_ -Raw).Trim() }) -join ""
           $bytes = [Convert]::FromBase64String($base64)
           [IO.File]::WriteAllBytes("zhitu-source.tar.gz", $bytes)
           New-Item -ItemType Directory -Force -Path ".\build-src" | Out-Null
           tar -xzf zhitu-source.tar.gz -C build-src
           if (-not (Test-Path ".\build-src\zhitu-mindmap\package.json")) {
-            throw "The extracted project does not contain package.json."
+            throw "The extracted source archive is incomplete: package.json was not found."
           }
 
       - name: Set up Node.js
@@ -45,7 +47,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Set up Rust
+      - name: Set up Rust stable
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Rust dependencies
@@ -57,24 +59,26 @@ jobs:
         shell: pwsh
         run: |
           choco install nsis --yes --no-progress
-          $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS"
-          if (Test-Path $nsis) { Add-Content -Path $env:GITHUB_PATH -Value $nsis }
-          if (-not (Test-Path (Join-Path $nsis "makensis.exe"))) {
-            throw "NSIS was not installed successfully."
+          $nsisPath = Join-Path ${env:ProgramFiles(x86)} "NSIS"
+          if (Test-Path $nsisPath) {
+            Add-Content -Path $env:GITHUB_PATH -Value $nsisPath
+          }
+          if (-not (Test-Path (Join-Path $nsisPath "makensis.exe"))) {
+            throw "NSIS installation did not provide makensis.exe."
           }
 
-      - name: Install frontend dependencies
+      - name: Install JavaScript dependencies
         working-directory: build-src/zhitu-mindmap
         run: npm install --no-audit --no-fund
 
-      - name: Build Windows installer
+      - name: Build Windows NSIS installer
         working-directory: build-src/zhitu-mindmap
         run: npm run tauri -- build --bundles nsis
 
-      - name: Upload installer
+      - name: Upload the installer
         uses: actions/upload-artifact@v4
         with:
-          name: zhitu-windows-x64-mvp-installer
+          name: zhitu-windows-x64-mvp-preview
           path: build-src/zhitu-mindmap/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 30
