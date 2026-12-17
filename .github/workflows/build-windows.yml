@@ -1,4 +1,4 @@
-name: Windows installer (0.2.0 candidate)
+name: Windows installer (0.3.0)
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Reassemble and extract source archive
+      - name: Reassemble baseline source and apply v0.3.0 changes
         shell: pwsh
         run: |
           $parts = @(
@@ -39,8 +39,12 @@ jobs:
           }
           $base64 = ($parts | ForEach-Object { (Get-Content $_ -Raw).Trim() }) -join ""
           if (($base64.Length % 4) -ne 0) { throw "The source archive base64 length is invalid." }
-          $bytes = [Convert]::FromBase64String($base64)
-          [IO.File]::WriteAllBytes("zhitu-source.tar.gz", $bytes)
+          $sourceBytes = [Convert]::FromBase64String($base64)
+          $sourceHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sourceBytes)).ToLower()
+          if ($sourceHash -ne "94e9e615f2e0d127308c60b8c618585dcf5415074f5e356743c31ba679a32dce") {
+            throw "Baseline source archive checksum mismatch: $sourceHash"
+          }
+          [IO.File]::WriteAllBytes("zhitu-source.tar.gz", $sourceBytes)
           New-Item -ItemType Directory -Force -Path ".\build-src" | Out-Null
           tar -xzf zhitu-source.tar.gz -C build-src
           if (-not (Test-Path ".\build-src\zhitu-mindmap\package.json")) {
@@ -48,6 +52,41 @@ jobs:
           }
           if (-not (Test-Path ".\build-src\zhitu-mindmap\src-tauri\icons\icon.ico")) {
             throw "The Windows application icon is missing from the source archive."
+          }
+
+          $patchParts = @(
+            ".\patch-v0.3.0\part-00.b64",
+            ".\patch-v0.3.0\part-01.b64",
+            ".\patch-v0.3.0\part-02.b64",
+            ".\patch-v0.3.0\part-03.b64",
+            ".\patch-v0.3.0\part-04.b64",
+            ".\patch-v0.3.0\part-05.b64"
+          )
+          foreach ($part in $patchParts) {
+            if (-not (Test-Path $part)) { throw "Missing v0.3.0 patch part: $part" }
+          }
+          $patchBase64 = ($patchParts | ForEach-Object { (Get-Content $_ -Raw).Trim() }) -join ""
+          $patchBase64Hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($patchBase64))).ToLower()
+          if ($patchBase64Hash -ne "2940baacb06edb95ccdc5bc404c9e9f6b8a06acc6181f154bc7eacc44dab86ea") {
+            throw "Patch base64 checksum mismatch: $patchBase64Hash"
+          }
+          $patchBytes = [Convert]::FromBase64String($patchBase64)
+          $patchHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($patchBytes)).ToLower()
+          if ($patchHash -ne "cddfe62bec5cdadb8d0dac08db83f56a78e72a2122d32695119983e6408e1435") {
+            throw "Patch archive checksum mismatch: $patchHash"
+          }
+          [IO.File]::WriteAllBytes("zhitu-v0.3.0.patch.gz", $patchBytes)
+          $inputStream = [IO.File]::OpenRead("zhitu-v0.3.0.patch.gz")
+          $gzipStream = [IO.Compression.GzipStream]::new($inputStream, [IO.Compression.CompressionMode]::Decompress)
+          $outputStream = [IO.File]::Create("zhitu-v0.3.0.patch")
+          try { $gzipStream.CopyTo($outputStream) } finally {
+            $outputStream.Dispose()
+            $gzipStream.Dispose()
+            $inputStream.Dispose()
+          }
+          git apply --directory=build-src/zhitu-mindmap zhitu-v0.3.0.patch
+          if ((Get-Content ".\build-src\zhitu-mindmap\package.json" -Raw | ConvertFrom-Json).version -ne "0.3.0") {
+            throw "The v0.3.0 patch was not applied correctly."
           }
 
       - name: Set up Node.js
@@ -98,7 +137,7 @@ jobs:
       - name: Upload tested Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: zhitu-windows-x64-v0.2.0-candidate
+          name: zhitu-windows-x64-v0.3.0
           path: build-src/zhitu-mindmap/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 90
