@@ -1,0 +1,46 @@
+name: Export source archive for maintenance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/export-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-source:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble verified application source
+        shell: pwsh
+        run: |
+          $parts = @(
+            ".\source-archive-v5\part-00.b64",
+            ".\source-archive-v5\part-01.b64",
+            ".\source-archive-v5\part-02.b64",
+            ".\source-archive-v5\part-03.b64",
+            ".\source-archive-v5\part-04.b64",
+            ".\source-archive-v5\part-05.b64",
+            ".\source-archive-v5\part-06.b64",
+            ".\source-archive-v5\part-07.b64"
+          )
+          foreach ($part in $parts) {
+            if (-not (Test-Path $part)) { throw "Missing source archive part: $part" }
+          }
+          $base64 = ($parts | ForEach-Object { (Get-Content $_ -Raw).Trim() }) -join ""
+          $bytes = [Convert]::FromBase64String($base64)
+          [IO.File]::WriteAllBytes("zhitu-mindmap-0.2.0.tar.gz", $bytes)
+          $actual = (Get-FileHash "zhitu-mindmap-0.2.0.tar.gz" -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne "94e9e615f2e0d127308c60b8c618585dcf5415074f5e356743c31ba679a32dce") {
+            throw "Source archive checksum mismatch: $actual"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhitu-source-v0.2.0-maintenance
+          path: zhitu-mindmap-0.2.0.tar.gz
+          if-no-files-found: error
+          retention-days: 3
