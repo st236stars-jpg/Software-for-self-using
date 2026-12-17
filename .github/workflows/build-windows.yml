@@ -42,6 +42,15 @@ jobs:
             throw "The extracted source archive is incomplete: package.json was not found."
           }
 
+      - name: Restore the Windows application icon
+        shell: pwsh
+        run: |
+          $iconDir = ".\\build-src\\zhitu-mindmap\\src-tauri\\icons"
+          New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
+          $iconBase64 = (Get-Content ".\\build-assets\\zhitu-icon.ico.b64" -Raw).Trim()
+          [IO.File]::WriteAllBytes((Join-Path $iconDir "icon.ico"), [Convert]::FromBase64String($iconBase64))
+          if (-not (Test-Path (Join-Path $iconDir "icon.ico"))) { throw "Windows icon was not restored." }
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
