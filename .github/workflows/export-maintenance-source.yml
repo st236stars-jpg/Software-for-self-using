@@ -1,0 +1,65 @@
+name: Export patched v0.3.0 source for maintenance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/export-maintenance-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-source:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble v0.3.0 verified source
+        shell: pwsh
+        run: |
+          $parts = @(
+            ".\source-archive-v5\part-00.b64",
+            ".\source-archive-v5\part-01.b64",
+            ".\source-archive-v5\part-02.b64",
+            ".\source-archive-v5\part-03.b64",
+            ".\source-archive-v5\part-04.b64",
+            ".\source-archive-v5\part-05.b64",
+            ".\source-archive-v5\part-06.b64",
+            ".\source-archive-v5\part-07.b64"
+          )
+          $base64 = ($parts | ForEach-Object { (Get-Content $_ -Raw).Trim() }) -join ""
+          $sourceBytes = [Convert]::FromBase64String($base64)
+          $sourceHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sourceBytes)).ToLower()
+          if ($sourceHash -ne "94e9e615f2e0d127308c60b8c618585dcf5415074f5e356743c31ba679a32dce") { throw "Baseline source checksum mismatch: $sourceHash" }
+          [IO.File]::WriteAllBytes("zhitu-source.tar.gz", $sourceBytes)
+          New-Item -ItemType Directory -Force -Path ".\build-src" | Out-Null
+          tar -xzf zhitu-source.tar.gz -C build-src
+
+          $patchParts = @(
+            ".\patch-v0.3.0\part-00.b64",
+            ".\patch-v0.3.0\part-01.b64",
+            ".\patch-v0.3.0\part-02.b64",
+            ".\patch-v0.3.0\part-03.b64",
+            ".\patch-v0.3.0\part-04.b64",
+            ".\patch-v0.3.0\part-05.b64"
+          )
+          $patchBase64 = ($patchParts | ForEach-Object { (Get-Content $_ -Raw).Trim() }) -join ""
+          $patchBytes = [Convert]::FromBase64String($patchBase64)
+          $patchBase64Hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($patchBase64))).ToLower()
+          if ($patchBase64Hash -ne "2940baacb06edb95ccdc5bc404c9e9f6b8a06acc6181f154bc7eacc44dab86ea") { throw "Patch base64 checksum mismatch: $patchBase64Hash" }
+          [IO.File]::WriteAllBytes("zhitu-v0.3.0.patch.gz", $patchBytes)
+          $inputStream = [IO.File]::OpenRead("zhitu-v0.3.0.patch.gz")
+          $gzipStream = [IO.Compression.GzipStream]::new($inputStream, [IO.Compression.CompressionMode]::Decompress)
+          $outputStream = [IO.File]::Create("zhitu-v0.3.0.patch")
+          try { $gzipStream.CopyTo($outputStream) } finally { $outputStream.Dispose(); $gzipStream.Dispose(); $inputStream.Dispose() }
+          git apply --directory=build-src/zhitu-mindmap zhitu-v0.3.0.patch
+          if ((Get-Content ".\build-src\zhitu-mindmap\package.json" -Raw | ConvertFrom-Json).version -ne "0.3.0") { throw "v0.3.0 source patch did not apply" }
+
+          tar -czf zhitu-mindmap-v0.3.0-source.tar.gz -C build-src zhitu-mindmap
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhitu-source-v0.3.0-maintenance
+          path: zhitu-mindmap-v0.3.0-source.tar.gz
+          if-no-files-found: error
+          retention-days: 7
