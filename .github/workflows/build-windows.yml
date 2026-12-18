@@ -1,4 +1,4 @@
-name: Windows installer (0.6.0)
+name: Windows installer (0.6.1)
 
 on:
   push:
@@ -206,6 +206,42 @@ jobs:
             throw "Tauri application version is not 0.6.0."
           }
 
+
+          $patchPartsV61 = @(
+            ".\\patch-v0.6.1\\part-00.b64",
+            ".\\patch-v0.6.1\\part-01.b64",
+            ".\\patch-v0.6.1\\part-02.b64"
+          )
+          foreach ($part in $patchPartsV61) {
+            if (-not (Test-Path $part)) { throw "Missing v0.6.1 patch part: $part" }
+          }
+          $patchBase64V61 = ($patchPartsV61 | ForEach-Object { (Get-Content $_ -Raw).Trim() }) -join ""
+          $patchBase64HashV61 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($patchBase64V61))).ToLower()
+          if ($patchBase64HashV61 -ne "b22b0516e6859299c58fc82b02f18172a17555b15df37c6d1213dafa0630a3d3") {
+            throw "v0.6.1 patch base64 checksum mismatch: $patchBase64HashV61"
+          }
+          $patchBytesV61 = [Convert]::FromBase64String($patchBase64V61)
+          $patchHashV61 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($patchBytesV61)).ToLower()
+          if ($patchHashV61 -ne "c9361ca607f33ec50483090a9ffcd32bc262727552908dcb4b9cb4e5a137dcfc") {
+            throw "v0.6.1 patch archive checksum mismatch: $patchHashV61"
+          }
+          [IO.File]::WriteAllBytes("zhitu-v0.6.1.patch.gz", $patchBytesV61)
+          $inputStreamV61 = [IO.File]::OpenRead("zhitu-v0.6.1.patch.gz")
+          $gzipStreamV61 = [IO.Compression.GzipStream]::new($inputStreamV61, [IO.Compression.CompressionMode]::Decompress)
+          $outputStreamV61 = [IO.File]::Create("zhitu-v0.6.1.patch")
+          try { $gzipStreamV61.CopyTo($outputStreamV61) } finally {
+            $outputStreamV61.Dispose()
+            $gzipStreamV61.Dispose()
+            $inputStreamV61.Dispose()
+          }
+          git apply --ignore-space-change --ignore-whitespace --directory=build-src/zhitu-mindmap zhitu-v0.6.1.patch
+          if ((Get-Content ".\\build-src\\zhitu-mindmap\\package.json" -Raw | ConvertFrom-Json).version -ne "0.6.1") {
+            throw "The v0.6.1 patch was not applied correctly."
+          }
+          if ((Get-Content ".\\build-src\\zhitu-mindmap\\src-tauri\\tauri.conf.json" -Raw | ConvertFrom-Json).version -ne "0.6.1") {
+            throw "Tauri application version is not 0.6.1."
+          }
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -254,7 +290,7 @@ jobs:
       - name: Upload tested Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: zhitu-windows-x64-v0.6.0
+          name: zhitu-windows-x64-v0.6.1
           path: build-src/zhitu-mindmap/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 90
