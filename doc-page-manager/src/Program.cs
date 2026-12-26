@@ -358,7 +358,7 @@ internal sealed class MainForm : Form
         _progress.Visible = true; _progress.Value = 0; _progress.Maximum = total;
         try
         {
-            var progress = new Progress<int>(v => _progress.Value = Math.Clamp(v, 0, total));
+            IProgress<int> progress = new Progress<int>(v => _progress.Value = Math.Clamp(v, 0, total));
             await WordAutomation.RunStaAsync(() => WordAutomation.MergePages(selections, save.FileName, v => progress.Report(v)));
             AppendLog($"合并完成：{save.FileName}");
             var open = MessageBox.Show(this, "合并完成。是否立即打开新文档？", "处理完成", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
@@ -386,7 +386,7 @@ internal sealed class MainForm : Form
         _progress.Visible = true; _progress.Value = 0; _progress.Maximum = selections.Count;
         try
         {
-            var progress = new Progress<int>(v => _progress.Value = Math.Clamp(v, 0, selections.Count));
+            IProgress<int> progress = new Progress<int>(v => _progress.Value = Math.Clamp(v, 0, selections.Count));
             var outputs = await WordAutomation.RunStaAsync(() => WordAutomation.DeletePagesToCopies(selections, folder.SelectedPath, v => progress.Report(v)));
             foreach (var output in outputs) AppendLog($"已生成副本：{output}");
             MessageBox.Show(this, $"处理完成，已生成 {outputs.Count} 个文件副本。\n原始文件未被修改。", "处理完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
