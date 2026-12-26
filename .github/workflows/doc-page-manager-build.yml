@@ -49,8 +49,9 @@ jobs:
       - name: Run application logic self-tests
         shell: pwsh
         run: |
-          & "$PWD/doc-page-manager/publish/DocPageManager.exe" --self-test
-          if ($LASTEXITCODE -ne 0) { throw "文档页管家逻辑自检失败。" }
+          $selfTest = Start-Process -FilePath "$PWD/doc-page-manager/publish/DocPageManager.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          Write-Host "Self-test process exit code: $($selfTest.ExitCode)"
+          if ($selfTest.ExitCode -ne 0) { throw "文档页管家逻辑自检失败。" }
 
       - name: Install Inno Setup
         shell: pwsh
