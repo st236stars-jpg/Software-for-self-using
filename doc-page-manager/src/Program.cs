@@ -581,6 +581,15 @@ internal static class WordAutomation
     private const int WdHeaderFooterEvenPages = 3;
     private const int MsoAutomationSecurityForceDisable = 3;
 
+    public static Task RunStaAsync(Action action)
+    {
+        return RunStaAsync(() =>
+        {
+            action();
+            return true;
+        });
+    }
+
     public static Task<T> RunStaAsync<T>(Func<T> action)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
