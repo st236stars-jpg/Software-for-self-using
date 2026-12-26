@@ -1,0 +1,73 @@
+name: Build 文档页管家 Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - doc-page-manager
+    paths:
+      - 'doc-page-manager/**'
+      - '.github/workflows/doc-page-manager-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Extract application source
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath doc-page-manager/source-code.zip -DestinationPath doc-page-manager -Force
+          if (!(Test-Path "doc-page-manager/src/Program.cs")) { throw "源代码压缩包不完整：缺少 src/Program.cs。" }
+          Write-Host "Source archive extracted successfully."
+
+      - name: Restore and publish x64 application
+        shell: pwsh
+        run: |
+          dotnet restore doc-page-manager/src/DocPageManager.csproj
+          dotnet publish doc-page-manager/src/DocPageManager.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            --output doc-page-manager/publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run application logic self-tests
+        shell: pwsh
+        run: |
+          & "$PWD/doc-page-manager/publish/DocPageManager.exe" --self-test
+          if ($LASTEXITCODE -ne 0) { throw "文档页管家逻辑自检失败。" }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /DAppVersion=1.0.0 "$PWD/doc-page-manager/installer/setup.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path "$PWD/doc-page-manager/installer/output/DocPageManager-Setup.exe")) {
+            throw "安装包未生成。"
+          }
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: DocPageManager-Windows-Setup-v1.0.0
+          path: doc-page-manager/installer/output/DocPageManager-Setup.exe
+          if-no-files-found: error
+          retention-days: 90
